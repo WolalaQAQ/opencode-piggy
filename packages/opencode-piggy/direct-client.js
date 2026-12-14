@@ -293,7 +293,10 @@ export async function retainDirectClient(options) {
   const key = directoryKey(options.directory)
   const gameKey = JSON.stringify('directory' in options.game
     ? { directory: directoryKey(options.game.directory) }
-    : { userData: options.game.userData.map(directoryKey) })
+    : {
+        markers: (options.game.markers ?? []).map(directoryKey),
+        userData: options.game.userData.map(directoryKey),
+      })
   let shared = sharedClients.get(key)
   // 项目切换可与最后一个旧实例的 HTTP 收尾重叠；等待交接，不让新插件永久停用。
   while (shared?.closing) {

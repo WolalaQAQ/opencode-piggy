@@ -1,8 +1,8 @@
 {
   "name": "dsh-piggy-opencode",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
-  "description": "自包含 OpenCode V2 插件，通过官方 HTTP 接口联动 dsh-piggy",
+  "description": "自包含 OpenCode V2 插件，通过官方工作事件接口联动 piggy 与 dsh-piggy",
   "type": "module",
   "license": "MIT",
   "scripts": {

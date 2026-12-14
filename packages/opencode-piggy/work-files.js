@@ -6,14 +6,22 @@ import { mkdir, lstat, chmod } from 'node:fs/promises'
 // 2026-10-12：只持久化 Access，不写 Owner/Audit；Set-Acl 会在重复调用时要求审计权限。
 const DIRECTORY_SCRIPT = [
   '$ErrorActionPreference = "Stop"',
-  '$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User',
+  '$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()',
+  '$sid = $identity.User',
+  '$ownerSid = $identity.Owner',
   '$sidType = [System.Security.Principal.SecurityIdentifier]',
   '$sections = [System.Security.AccessControl.AccessControlSections]',
   '$directory = [System.IO.DirectoryInfo]::new($env:PIGGY_WORK_PATH)',
   '$directory.Refresh()',
   'if (-not $directory.Exists -or ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw "work directory must be a real directory" }',
-  'if (-not $directory.GetAccessControl($sections::Owner).GetOwner($sidType).Equals($sid)) { throw "work directory owner mismatch" }',
-  '$acl = $directory.GetAccessControl($sections::Access)',
+  '$currentOwner = $directory.GetAccessControl($sections::Owner).GetOwner($sidType)',
+  'if (-not $currentOwner.Equals($sid) -and -not $currentOwner.Equals($ownerSid)) { throw "work directory owner mismatch" }',
+  'if (-not $currentOwner.Equals($sid)) {',
+  '  $acl = $directory.GetAccessControl($sections::Access -bor $sections::Owner)',
+  '  $acl.SetOwner($sid)',
+  '} else {',
+  '  $acl = $directory.GetAccessControl($sections::Access)',
+  '}',
   '$acl.SetAccessRuleProtection($true, $false)',
   'foreach ($oldRule in $acl.GetAccessRules($true, $false, $sidType)) { $acl.RemoveAccessRuleSpecific($oldRule) }',
   '$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))',
@@ -26,18 +34,26 @@ const DIRECTORY_SCRIPT = [
   'if (-not $directory.GetAccessControl($sections::Owner).GetOwner($sidType).Equals($sid)) { throw "work directory owner mismatch" }',
 ].join('; ')
 
+// 兼容旧版单用户保护 DACL 与新版 Rust piggy 的用户目录私有继承 ACL（仅允许当前用户、SYSTEM 与 Administrators）。
 const FILE_SCRIPT = [
   '$ErrorActionPreference = "Stop"',
-  '$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User',
+  '$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()',
+  '$sid = $identity.User',
+  '$ownerSid = $identity.Owner',
   '$sidType = [System.Security.Principal.SecurityIdentifier]',
+  '$systemSid = [System.Security.Principal.SecurityIdentifier]::new("S-1-5-18")',
+  '$adminsSid = [System.Security.Principal.SecurityIdentifier]::new("S-1-5-32-544")',
   '$sections = [System.Security.AccessControl.AccessControlSections]',
   '$file = [System.IO.FileInfo]::new($env:PIGGY_WORK_PATH)',
   '$file.Refresh()',
   'if (-not $file.Exists -or ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw "work file must be a real file" }',
-  'if (-not $file.GetAccessControl($sections::Owner).GetOwner($sidType).Equals($sid)) { throw "work file owner mismatch" }',
+  '$currentOwner = $file.GetAccessControl($sections::Owner).GetOwner($sidType)',
+  'if (-not $currentOwner.Equals($sid) -and -not $currentOwner.Equals($ownerSid)) { throw "work file owner mismatch" }',
   '$rules = @($file.GetAccessControl($sections::Access).GetAccessRules($true, $true, $sidType))',
   'if ($rules.Count -eq 0) { throw "work file DACL invalid" }',
-  'foreach ($rule in $rules) { if (-not $rule.IdentityReference.Equals($sid) -or [int]$rule.AccessControlType -ne 0) { throw "work file is not private" } }',
+  '$hasUser = $false',
+  'foreach ($rule in $rules) { $id = $rule.IdentityReference; if ([int]$rule.AccessControlType -ne 0) { throw "work file is not private" }; if ($id.Equals($sid) -or $id.Equals($ownerSid)) { $hasUser = $true; continue }; if (-not $id.Equals($systemSid) -and -not $id.Equals($adminsSid)) { throw "work file is not private" } }',
+  'if (-not $hasUser) { throw "work file DACL invalid" }',
 ].join('; ')
 
 function powershellOptions(path) {

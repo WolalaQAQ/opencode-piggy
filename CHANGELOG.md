@@ -2,6 +2,22 @@
 
 中文 | [English](CHANGELOG.en.md)
 
+## [0.3.0] - 2026-12-14
+
+### Features
+- 完整适配新一代 Rust 原生桌面端 [piggy](https://github.com/CLICGGER-TYPES/piggy)（v0.1.3+），自动读取 `$DSH_HOME/dsh-piggy/desktop-app.json`（默认 `~/.dsh/dsh-piggy/desktop-app.json`）中的 `external.workEndpointDir` 并覆盖 Windows `%LOCALAPPDATA%/Piggy` 默认数据目录，便携版 `save-data/` 和标准目录均可免配置发现。
+- 自动剥离 Windows 下 Rust 规范化路径中的 `\\?\` 与 `\\?\UNC\` 扩展前缀，确保发现路径正常解析。
+- 兼容新版 Rust `piggy` 的单条 `POST /events` 响应（`accepted`/`duplicate`）与批量 `POST /events/batch` 接口（单批最多 256 条，旧版自动回退单条），并支持回环连接复用、`429` 限流按 `Retry-After` 退避以及超时事件自动隔离至 `expired/`。
+- Windows `endpoint.json` 私有权限校验同时兼容旧版单用户保护 DACL 与新版用户目录继承 ACL（仅允许当前用户、`NT AUTHORITY\SYSTEM` 与 `BUILTIN\Administrators`），并兼容管理员组默认所有者。
+
+### Design Rationale
+- 新版 Rust `piggy` 默认启用工作事件接口并通过 `desktop-app.json` 发布活动接口目录；将其置于默认发现首位可同时支持便携目录与安装目录，且无需读写游戏存档。
+- 批量投递与过期事件隔离减少了离线补投时的磁盘写入放大与无效扫描，同时保持原有稳定事件 ID 与游戏端提交确认语义。
+
+### Notes & Caveats
+- 保留对旧版 Electron `dsh-piggy`（含独立完整存档 `owner-archive-selection.json` 与 `work-endpoint/`）的向后兼容。
+- 显式 `gameDirectory` 与 `PIGGY_USERDATA` 仍优先于自动发现；此前为切换新版手动填过路径的用户可以移除该配置以恢复自动发现。
+
 ## [0.2.1] - 2026-11-21
 
 ### Features

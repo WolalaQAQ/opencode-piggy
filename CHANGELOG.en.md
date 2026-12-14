@@ -2,6 +2,22 @@
 
 [中文](CHANGELOG.md) | English
 
+## [0.3.0] - 2026-12-14
+
+### Features
+- Add full support for the native Rust desktop pet [piggy](https://github.com/CLICGGER-TYPES/piggy) (v0.1.3+): automatically discover `external.workEndpointDir` from `$DSH_HOME/dsh-piggy/desktop-app.json` (defaulting to `~/.dsh/dsh-piggy/desktop-app.json`) and include Windows `%LOCALAPPDATA%/Piggy` so both portable `save-data/` builds and standard installs work without manual configuration.
+- Strip Windows verbatim prefixes (`\\?\` and `\\?\UNC\`) produced by Rust path canonicalization before resolving discovered endpoint directories.
+- Support both batch delivery (`POST /events/batch`, up to 256 events per request, with automatic fallback to single-event delivery) and native Rust `piggy` single-event `POST /events` responses (`accepted`/`duplicate`), along with loopback keep-alive reuse, `Retry-After` backoff on HTTP `429`, and archiving events past the 7-day window into `expired/`.
+- Update Windows private file ACL verification to accept both legacy single-user protected DACLs and standard per-user inherited ACLs (`SYSTEM`, `Administrators`, and the current user), while still rejecting broader access and supporting Administrators default ownership.
+
+### Design Rationale
+- Native Rust `piggy` enables the work-event API by default and publishes the active endpoint location in `desktop-app.json`. Reading that marker first covers portable and standard profiles without inspecting game saves.
+- Batch submission and `expired/` archiving avoid write amplification and repeated scanning when draining offline backlogs while preserving stable event IDs and game-committed acknowledgements.
+
+### Notes & Caveats
+- Remains backward-compatible with legacy Electron `dsh-piggy`, including standalone full saves (`owner-archive-selection.json`) and `work-endpoint/`.
+- Explicit `gameDirectory` and `PIGGY_USERDATA` still take priority; remove any temporary `gameDirectory` workaround to restore automatic discovery.
+
 ## [0.2.1] - 2026-11-21
 
 ### Features

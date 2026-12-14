@@ -76,7 +76,7 @@ export function createGameEndpoint(discovery) {
     if (cachedEndpoint) return cachedEndpoint
     for await (const directory of gameDirectories(discovery)) {
       try { return await readDiscovery(directory) } catch (error) {
-        if (error.code !== 'ENOENT') throw error
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
       }
     }
     throw Object.assign(new Error('game endpoint not found'), { code: 'ENOENT' })
@@ -162,14 +162,33 @@ export function createGameEndpoint(discovery) {
     return cachedBatchLimit
   }
 
+  /** 兼容旧版 dsh-piggy（status 字段）与新版 Rust piggy（accepted/duplicate 字段）。
+   * @param {any} value
+   * @returns {EventSuccess}
+   */
+  function normalizeSuccess(value) {
+    if (!value || value.ok !== true) throw new Error('invalid game response')
+    if (['applied', 'duplicate', 'ignored'].includes(value.status)) {
+      return {
+        ...value,
+        disposition: value.disposition === 'ignored' ? 'ignored' : 'applied',
+      }
+    }
+    if (typeof value.accepted === 'boolean' && typeof value.duplicate === 'boolean') {
+      return {
+        ...value,
+        status: value.duplicate ? 'duplicate' : 'applied',
+        disposition: 'applied',
+      }
+    }
+    throw new Error('invalid game response')
+  }
+
   /** @param {EndpointInfo} endpoint @param {import('./protocol.js').WorkEvent} event */
   async function postSingle(endpoint, event) {
     const payload = JSON.stringify({ version: 1, source: 'opencode', id: event.id, type: event.type, at: event.at })
     const value = await sendJson(endpoint, 'POST', '/events', payload, JSON_LIMIT, REQUEST_MS)
-    if (value.ok !== true || !['applied', 'duplicate', 'ignored'].includes(value.status)) {
-      throw new Error('invalid game response')
-    }
-    return value
+    return normalizeSuccess(value)
   }
 
   /** @param {EndpointInfo} endpoint @param {import('./protocol.js').WorkEvent[]} events @returns {Promise<BatchItemResult[]>} */
@@ -182,7 +201,7 @@ export function createGameEndpoint(discovery) {
     if (value.ok !== true || !Array.isArray(value.results) || value.results.length !== events.length) {
       throw new Error('invalid game response')
     }
-    return value.results
+    return value.results.map(item => (item && item.ok === true ? normalizeSuccess(item) : item))
   }
 
   /** @param {unknown} error */
